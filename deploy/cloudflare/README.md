@@ -166,10 +166,11 @@ the number that decides whether phase 3 of the spec ever happens.
   SharePoint, so build step 4 adds a tool that fetches them through Microsoft
   Graph with the signed-in user's read-only access. See spec section 2.4.1.
   Until then, PDFs go to the tablet through the local server.
-- Cold-start length is unknown until the timing test.
-- The image has not been built in Cloudflare's environment yet. GitHub Actions
-  builds the same `Dockerfile` on every pull request, which catches most problems
-  but not Cloudflare-specific ones.
+- Cold start, measured 2026-11-30: about 9–10 seconds from sleep to the first
+  answer, then warm speed. See
+  `docs/urban-forest/timing-2026-11-30-cloudflare-gateway.md`.
+- The image builds in Cloudflare's environment (first deploy, 2026-11-16).
+  GitHub Actions also builds the same `Dockerfile` on every pull request.
 
 ## Working on these files
 
