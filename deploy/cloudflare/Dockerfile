@@ -24,7 +24,7 @@ RUN uv sync --frozen --no-dev --no-install-project
 
 COPY remarkable_mcp ./remarkable_mcp
 RUN uv sync --frozen --no-dev
-COPY deploy/cloudflare/serve.py ./serve.py
+COPY deploy/cloudflare/serve.py deploy/cloudflare/m365_upload.py ./
 
 RUN useradd --create-home --uid 10001 app
 USER app
@@ -44,7 +44,9 @@ ENV PATH="/opt/venv/bin:${PATH}" \
     REMARKABLE_OCR_BACKEND=tesseract \
     REMARKABLE_CACHE_DIR=/tmp/remarkable-cache \
     REMARKABLE_MCP_PORT=8000 \
-    REMARKABLE_GATEWAY_HOST=container
+    REMARKABLE_GATEWAY_HOST=container \
+    REMARKABLE_M365_UPLOAD=1 \
+    REMARKABLE_M365_MAX_MB=64
 
 EXPOSE 8000
 CMD ["python", "serve.py"]

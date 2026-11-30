@@ -65,3 +65,6 @@ jobs:
 
       - name: Tesseract is installed
         run: docker exec rm tesseract --version
+
+      - name: The OneDrive/SharePoint tool is in the image and switched on
+        run: docker exec rm python -c "import m365_upload; assert m365_upload.enabled()"
