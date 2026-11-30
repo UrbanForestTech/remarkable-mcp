@@ -2,11 +2,11 @@
 
 This folder holds Urban Forest's hosted version of the server. The plan is in
 [`docs/urban-forest/spec-cloudflare.md`](../../docs/urban-forest/spec-cloudflare.md)
-(section 2.9). Build steps 2 and 3 are done: the gateway is deployed through
-Workers Builds from `release`, and the timing test passed. Build step 4 (this
-version) adds Microsoft 365 sign-in and the OneDrive/SharePoint tool; see
-"Microsoft 365 sign-in (build step 4)" below. Every point that needs the owner's
-yes is marked **⚑ Approval**.
+(section 2.9). Build steps 2, 3 and 4 are done: the gateway is deployed through
+Workers Builds from `release`, the timing test passed, and Microsoft 365 sign-in
+and the OneDrive/SharePoint tool went live on 2026-11-30 (see "Microsoft 365
+sign-in (build step 4)" below). Build step 5 is next. Every point that needs the
+owner's yes is marked **⚑ Approval**.
 
 ## What is here
 
@@ -158,6 +158,14 @@ the number that decides whether phase 3 of the spec ever happens.
 
 ## Microsoft 365 sign-in (build step 4)
 
+Done 2026-11-30: the owner registered the Entra app, granted admin consent and
+entered the four secrets, then `main` was merged into `release`. The checks below
+passed, Wrangler created the KV namespace by itself, and the verification script
+passed through `GATEWAY_TOKEN` with `remarkable_upload_from_m365` in the tool
+list. Two lessons from that deploy are folded into the steps below: every
+dashboard value must be type **Secret**, and testing should wait until the
+container rollout has finished.
+
 **How it works.** Claude or ChatGPT connects to `<gateway>/mcp` and gets `401`
 with a pointer to the gateway's own OAuth server. The app registers itself
 (`/oauth/register`), then opens `<gateway>/authorize` in a browser. That page
@@ -194,9 +202,14 @@ repository or the chat.
    and `offline_access` are added the same way if they are not already listed
    (`User.Read` is there by default and can stay). Then **Grant admin consent for
    Urban Forest**: the owner is a tenant admin, and this avoids a consent prompt
-   that tenant settings may block.
+   that tenant settings may block. (The button names the tenant by its legal
+   name, which may differ from the brand.)
 5. **Cloudflare secrets.** Worker `remarkable-mcp` → Settings → **Runtime
-   variables and secrets** → Add, type **Secret**, for each:
+   variables and secrets** → Add, type **Secret**, for each. All four must be
+   **Secret**, even the two IDs and the address, which are not sensitive: a
+   deploy replaces the dashboard's plain-text variables with those listed in
+   `wrangler.jsonc`, which lists none, so a value saved as type Text would be
+   erased by the next merge into `release`. Secrets are kept across deploys.
    - `ENTRA_TENANT_ID`: the Directory (tenant) ID.
    - `ENTRA_CLIENT_ID`: the Application (client) ID.
    - `ENTRA_CLIENT_SECRET`: the client secret's Value.
@@ -210,11 +223,21 @@ repository or the chat.
    `wrangler.jsonc` on a lab branch; an id is not a secret.
 
 **Checking it after the deploy.**
+- Wait until the build shows **Ready** and then a minute or two more. The new
+  Worker reaches every Cloudflare location within about a minute (until then
+  some requests still get the old one), and the container application switches
+  to the new image separately: Containers → `remarkable-mcp-remarkablecontainer`
+  → Versions shows the new version at 100% when it is done. A call running at
+  that moment is cut off (the verification script stops with `ExceptionGroup`);
+  run it again.
 - `<gateway>/mcp` without a token answers `401` with a `WWW-Authenticate` header
   that names `<gateway>/.well-known/oauth-protected-resource/mcp`.
 - `<gateway>/.well-known/oauth-authorization-server` lists `/authorize`,
   `/oauth/token` and `/oauth/register`.
-- The verification script with `GATEWAY_TOKEN` still passes (read checks).
+- The verification script with `GATEWAY_TOKEN` still passes (read checks), and
+  its saved `summary.json` lists `remarkable_upload_from_m365` among the tools.
+- Worker → Settings → Bindings shows `OAUTH_KV` bound to a KV namespace
+  (Wrangler named it `remarkable-mcp-oauth-kv`).
 - The full sign-in through Claude is build step 5, when the connector is added.
 
 ## Points that need the owner's yes, in order
@@ -227,7 +250,7 @@ repository or the chat.
 6. ⚑ OAuth (build step 4): the Entra app registration is the owner's click. It
    includes the read-only file scopes for OneDrive/SharePoint pushes, with admin
    consent granted by the owner. Then the four new secrets and a merge into
-   `release` (see "Microsoft 365 sign-in (build step 4)").
+   `release` (see "Microsoft 365 sign-in (build step 4)"). Done 2026-11-30.
 7. ⚑ Custom domain and the Claude and ChatGPT connectors (build step 5).
 
 ## Known limits to settle before relying on it
