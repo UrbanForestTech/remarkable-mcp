@@ -7,11 +7,22 @@
   "main": "worker/src/index.ts",
   "compatibility_date": "2026-11-01",
   "workers_dev": true,
+  // Only the production address; no per-version preview addresses.
+  "preview_urls": false,
   "observability": { "enabled": true },
 
-  // Secrets (entered by the owner, never committed; see README.md):
-  //   GATEWAY_TOKEN           temporary bearer token, until OAuth (build step 4)
-  //   REMARKABLE_TOKEN_DAVID  contents of that user's ~/.rmapi
+  // Secrets, entered by the owner in the dashboard, never committed (see README.md):
+  //   ENTRA_TENANT_ID         secret: the Microsoft 365 tenant (directory) ID
+  //   ENTRA_CLIENT_ID         secret: the Entra app registration's client ID
+  //   ENTRA_CLIENT_SECRET     secret: that registration's client secret
+  //   ALLOWED_EMAIL_DAVID     secret: the Microsoft 365 address allowed to sign in as david
+  //   REMARKABLE_TOKEN_DAVID  secret: contents of that user's ~/.rmapi
+  //   GATEWAY_TOKEN           secret: temporary bearer token for the verification
+  //                           script, until build step 5
+
+  // The OAuth provider's storage. No id: Wrangler creates the namespace on the
+  // first deploy and keeps using it.
+  "kv_namespaces": [{ "binding": "OAUTH_KV" }],
 
   "containers": [
     {

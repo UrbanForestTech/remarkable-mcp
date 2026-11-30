@@ -1,11 +1,22 @@
 // The gateway's request handling, kept free of Cloudflare-only imports so it
-// can be tested in plain Node. index.ts wires it to the real container binding.
+// can be tested in plain Node. index.ts wires it to the OAuth provider and the
+// real container binding.
 //
-// Build step 3 (this file): one temporary bearer token, one user.
-// Build step 4 replaces checkBearer with the Workers OAuth Provider.
+// Build step 4: callers arrive with an OAuth access token (Microsoft 365
+// sign-in, see authorize.ts). The OAuth provider checks the token and hands us
+// its props: whose container to use, and that user's current Microsoft Graph
+// token. Until build step 5, the temporary GATEWAY_TOKEN is still accepted for
+// the verification script (checkTemporaryToken); it carries no Graph token.
 
 /** Header the gateway uses to tell the container class whose instance this is. */
 export const USER_HEADER = "x-remarkable-gateway-user";
+
+/**
+ * Header carrying the signed-in user's Microsoft Graph access token to the
+ * container (deploy/cloudflare/m365_upload.py). Only the gateway sets it:
+ * any copy a client sends is removed first.
+ */
+export const GRAPH_HEADER = "x-remarkable-graph-token";
 
 /** The Host the Python server accepts (deploy/cloudflare/serve.py). */
 export const CONTAINER_HOST = "container";
@@ -13,16 +24,27 @@ export const CONTAINER_HOST = "container";
 /** Path the MCP server serves Streamable HTTP on. */
 export const MCP_PATH = "/mcp";
 
-/** Users allowed in phase 1, and the secret holding each one's reMarkable token. */
-export const USERS: Record<string, { tokenSecret: string }> = {
-  david: { tokenSecret: "REMARKABLE_TOKEN_DAVID" },
+/**
+ * Users allowed in phase 1. For each: the secret holding the reMarkable token,
+ * and the secret holding the Microsoft 365 sign-in address that maps to this
+ * user (kept out of the public repository).
+ */
+export const USERS: Record<string, { tokenSecret: string; emailSecret: string }> = {
+  david: { tokenSecret: "REMARKABLE_TOKEN_DAVID", emailSecret: "ALLOWED_EMAIL_DAVID" },
 };
 
 /** The user the temporary single bearer token stands for. */
 export const TEMPORARY_TOKEN_USER = "david";
 
-export interface GatewayEnv {
-  GATEWAY_TOKEN?: string;
+/** A Graph token this close to expiry is not forwarded (milliseconds). */
+export const GRAPH_EXPIRY_MARGIN_MS = 60_000;
+
+/** What the OAuth provider stores with an access token (encrypted at rest). */
+export interface GatewayProps {
+  userId: string;
+  graphAccessToken?: string;
+  /** Epoch milliseconds. */
+  graphExpiresAt?: number;
 }
 
 /** Something that can forward a request to one user's container. */
@@ -48,21 +70,25 @@ export function constantTimeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
-/** Return the user id for a valid bearer token, or null. */
-export function checkBearer(request: Request, env: GatewayEnv): string | null {
-  const expected = env.GATEWAY_TOKEN;
+/**
+ * The temporary bearer token (until build step 5): returns the user it stands
+ * for, or null. An unset or empty secret accepts nothing.
+ */
+export function checkTemporaryToken(token: string, expected: string | undefined): string | null {
   if (!expected) return null;
-  const header = request.headers.get("authorization") ?? "";
-  const match = /^Bearer\s+(.+)$/i.exec(header);
-  if (!match) return null;
-  return constantTimeEqual(match[1].trim(), expected) ? TEMPORARY_TOKEN_USER : null;
+  return constantTimeEqual(token.trim(), expected) ? TEMPORARY_TOKEN_USER : null;
 }
 
 /**
  * Build the request the container sees: same path, query, method and body;
- * Host "container"; no Origin; no credentials meant for the gateway.
+ * Host "container"; no Origin; no credentials meant for the gateway; the
+ * user's Graph token only when the gateway itself supplies one.
  */
-export function toContainerRequest(request: Request, userId: string): Request {
+export function toContainerRequest(
+  request: Request,
+  userId: string,
+  graphToken?: string,
+): Request {
   const url = new URL(request.url);
   url.protocol = "http:";
   url.host = CONTAINER_HOST;
@@ -71,20 +97,22 @@ export function toContainerRequest(request: Request, userId: string): Request {
   forwarded.headers.delete("cookie");
   forwarded.headers.delete("origin");
   forwarded.headers.delete("host");
+  forwarded.headers.delete(GRAPH_HEADER);
   forwarded.headers.set(USER_HEADER, userId);
+  if (graphToken) forwarded.headers.set(GRAPH_HEADER, graphToken);
   return forwarded;
 }
 
-function unauthorized(): Response {
-  return new Response("Unauthorized", {
-    status: 401,
-    headers: { "www-authenticate": 'Bearer realm="remarkable-mcp"' },
-  });
+/** The Graph token to forward, or undefined when there is none or it is about to expire. */
+export function usableGraphToken(props: GatewayProps, now: number): string | undefined {
+  if (!props.graphAccessToken || !props.graphExpiresAt) return undefined;
+  return props.graphExpiresAt - now > GRAPH_EXPIRY_MARGIN_MS ? props.graphAccessToken : undefined;
 }
 
-export async function handleGateway(
+/** Forward an authenticated MCP request to the user's container. */
+export async function forwardToContainer(
   request: Request,
-  env: GatewayEnv,
+  props: GatewayProps,
   deps: GatewayDeps,
 ): Promise<Response> {
   const url = new URL(request.url);
@@ -92,22 +120,28 @@ export async function handleGateway(
     return new Response("Not found", { status: 404 });
   }
 
-  const userId = checkBearer(request, env);
-  if (!userId || !(userId in USERS)) return unauthorized();
+  const userId = props?.userId;
+  if (!userId || !(userId in USERS)) return new Response("Forbidden", { status: 403 });
 
   const now = deps.now ?? Date.now;
   const log = deps.log ?? ((line: string) => console.log(line));
   const started = now();
+  const graphToken = usableGraphToken(props, started);
   let status = 502;
   try {
-    const response = await deps.stubFor(userId).fetch(toContainerRequest(request, userId));
+    const response = await deps
+      .stubFor(userId)
+      .fetch(toContainerRequest(request, userId, graphToken));
     status = response.status;
     return response;
   } catch (error) {
     log(`gateway error user=${userId}: ${error instanceof Error ? error.message : "unknown"}`);
     return new Response("The reMarkable server did not respond", { status: 502 });
   } finally {
-    // Timing for the cold-start test. Never log headers or bodies: they carry tokens.
-    log(`mcp ${request.method} user=${userId} status=${status} ms=${now() - started}`);
+    // Timing for the cold-start test. Never log headers, bodies or tokens.
+    log(
+      `mcp ${request.method} user=${userId} status=${status} ms=${now() - started}` +
+        ` graph=${graphToken ? "yes" : "no"}`,
+    );
   }
 }

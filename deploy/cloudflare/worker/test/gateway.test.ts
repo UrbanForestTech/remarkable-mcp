@@ -1,15 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
-  checkBearer,
+  checkTemporaryToken,
   constantTimeEqual,
   CONTAINER_HOST,
-  handleGateway,
+  forwardToContainer,
+  GRAPH_HEADER,
   toContainerRequest,
+  usableGraphToken,
   USER_HEADER,
 } from "../src/gateway";
 
 const TOKEN = "test-gateway-token";
-const env = { GATEWAY_TOKEN: TOKEN };
+const GRAPH = "graph-access-token-value";
 
 function mcpRequest(headers: Record<string, string> = {}, path = "/mcp"): Request {
   return new Request(`https://remarkable-mcp.example.workers.dev${path}?x=1`, {
@@ -19,10 +21,10 @@ function mcpRequest(headers: Record<string, string> = {}, path = "/mcp"): Reques
   });
 }
 
-function recordingDeps() {
+function recordingDeps(clockStart = 1000) {
   const seen: { userId: string; request: Request }[] = [];
   const lines: string[] = [];
-  let clock = 1000;
+  let clock = clockStart;
   return {
     seen,
     lines,
@@ -49,20 +51,17 @@ describe("constantTimeEqual", () => {
   });
 });
 
-describe("checkBearer", () => {
+describe("checkTemporaryToken", () => {
   it("accepts the configured token", () => {
-    expect(checkBearer(mcpRequest({ authorization: `Bearer ${TOKEN}` }), env)).toBe("david");
+    expect(checkTemporaryToken(TOKEN, TOKEN)).toBe("david");
+    expect(checkTemporaryToken(` ${TOKEN} `, TOKEN)).toBe("david");
   });
 
-  it("rejects a wrong, missing or non-bearer credential", () => {
-    expect(checkBearer(mcpRequest({ authorization: "Bearer nope" }), env)).toBeNull();
-    expect(checkBearer(mcpRequest(), env)).toBeNull();
-    expect(checkBearer(mcpRequest({ authorization: `Basic ${TOKEN}` }), env)).toBeNull();
-  });
-
-  it("rejects everything when the secret is not set", () => {
-    expect(checkBearer(mcpRequest({ authorization: "Bearer " }), {})).toBeNull();
-    expect(checkBearer(mcpRequest({ authorization: `Bearer ${TOKEN}` }), {})).toBeNull();
+  it("rejects a wrong token, and everything when the secret is unset", () => {
+    expect(checkTemporaryToken("nope", TOKEN)).toBeNull();
+    expect(checkTemporaryToken("", undefined)).toBeNull();
+    expect(checkTemporaryToken(TOKEN, undefined)).toBeNull();
+    expect(checkTemporaryToken("", "")).toBeNull();
   });
 });
 
@@ -88,51 +87,70 @@ describe("toContainerRequest", () => {
     expect(forwarded.headers.get("content-type")).toBe("application/json");
     expect(await forwarded.json()).toEqual({ jsonrpc: "2.0", id: 1, method: "ping" });
   });
+
+  it("drops a Graph token sent by the client and sets only the gateway's", () => {
+    const original = mcpRequest({ [GRAPH_HEADER]: "forged" });
+    expect(toContainerRequest(original, "david").headers.get(GRAPH_HEADER)).toBeNull();
+    expect(toContainerRequest(mcpRequest({ [GRAPH_HEADER]: "forged" }), "david", GRAPH)
+      .headers.get(GRAPH_HEADER)).toBe(GRAPH);
+  });
 });
 
-describe("handleGateway", () => {
+describe("usableGraphToken", () => {
+  it("forwards a token with more than a minute left, and nothing otherwise", () => {
+    expect(usableGraphToken({ userId: "david", graphAccessToken: GRAPH, graphExpiresAt: 200_000 }, 100_000)).toBe(GRAPH);
+    expect(usableGraphToken({ userId: "david", graphAccessToken: GRAPH, graphExpiresAt: 130_000 }, 100_000)).toBeUndefined();
+    expect(usableGraphToken({ userId: "david" }, 100_000)).toBeUndefined();
+  });
+});
+
+describe("forwardToContainer", () => {
   it("returns 404 off the MCP path without calling the container", async () => {
     const { deps, seen } = recordingDeps();
-    const response = await handleGateway(
-      mcpRequest({ authorization: `Bearer ${TOKEN}` }, "/"),
-      env,
-      deps,
-    );
+    const response = await forwardToContainer(mcpRequest({}, "/"), { userId: "david" }, deps);
     expect(response.status).toBe(404);
     expect(seen).toHaveLength(0);
   });
 
-  it("returns 401 for a bad token without calling the container", async () => {
+  it("refuses a user who is not configured", async () => {
     const { deps, seen } = recordingDeps();
-    const response = await handleGateway(mcpRequest({ authorization: "Bearer no" }), env, deps);
-    expect(response.status).toBe(401);
-    expect(response.headers.get("www-authenticate")).toContain("Bearer");
+    const response = await forwardToContainer(mcpRequest(), { userId: "mallory" }, deps);
+    expect(response.status).toBe(403);
     expect(seen).toHaveLength(0);
   });
 
-  it("forwards a valid request to that user's container and logs timing only", async () => {
-    const { deps, seen, lines } = recordingDeps();
-    const response = await handleGateway(
-      mcpRequest({ authorization: `Bearer ${TOKEN}` }),
-      env,
+  it("forwards to that user's container with the Graph token and logs timing only", async () => {
+    const { deps, seen, lines } = recordingDeps(1000);
+    const response = await forwardToContainer(
+      mcpRequest({ authorization: "Bearer oauth-access-token" }),
+      { userId: "david", graphAccessToken: GRAPH, graphExpiresAt: 10_000_000 },
       deps,
     );
     expect(response.status).toBe(200);
     expect(seen).toHaveLength(1);
     expect(seen[0].userId).toBe("david");
-    expect(lines).toEqual(["mcp POST user=david status=200 ms=42"]);
-    expect(lines.join("\n")).not.toContain(TOKEN);
+    expect(seen[0].request.headers.get(GRAPH_HEADER)).toBe(GRAPH);
+    expect(seen[0].request.headers.get("authorization")).toBeNull();
+    expect(lines).toEqual(["mcp POST user=david status=200 ms=42 graph=yes"]);
+    expect(lines.join("\n")).not.toContain(GRAPH);
+  });
+
+  it("forwards without a Graph token for the temporary password", async () => {
+    const { deps, seen, lines } = recordingDeps();
+    await forwardToContainer(mcpRequest(), { userId: "david" }, deps);
+    expect(seen[0].request.headers.get(GRAPH_HEADER)).toBeNull();
+    expect(lines[0]).toContain("graph=no");
   });
 
   it("returns 502 when the container cannot be reached", async () => {
     const lines: string[] = [];
-    const response = await handleGateway(mcpRequest({ authorization: `Bearer ${TOKEN}` }), env, {
+    const response = await forwardToContainer(mcpRequest(), { userId: "david" }, {
       stubFor: () => ({
         fetch: async () => {
           throw new Error("container did not start");
         },
       }),
-      log: (line) => lines.push(line),
+      log: (line: string) => lines.push(line),
     });
     expect(response.status).toBe(502);
     expect(lines.some((line) => line.includes("status=502"))).toBe(true);

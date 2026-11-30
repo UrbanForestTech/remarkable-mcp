@@ -29,7 +29,12 @@ def transport_security(gateway_host: str = GATEWAY_HOST) -> TransportSecuritySet
 
 
 def main() -> None:
+    from m365_upload import register as register_m365_upload
+
     from remarkable_mcp.server import mcp
+
+    # The hosted server's extra tool: PDFs from OneDrive and SharePoint (m365_upload.py).
+    register_m365_upload(mcp)
 
     mcp.run(
         transport="streamable-http",
