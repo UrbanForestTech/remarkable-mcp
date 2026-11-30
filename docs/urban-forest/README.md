@@ -7,6 +7,7 @@ This folder holds Urban Forest's own notes for its deployment of [SamMorrowDrums
 | `spec-cloudflare.md` | The phased plan for running the server on Cloudflare: a Container behind a Worker gateway (phase 1), hardening and a second user (phase 2), a conditional Worker rewrite (phase 3). Includes the repository plan. |
 | `spec-safety-and-permissions.md` | The original architecture spec. Its hosting sections are superseded by `spec-cloudflare.md`; its safety, permission, write-safety, caching and failure-handling sections still apply. |
 | `research-2026-11-03-spec-verification.md` | A dated research note checking the original spec's assumptions against sources: the reMarkable cloud route, notebook editing, Cloudflare options. Every claim is labeled checked / follows / guess. |
+| `timing-2026-11-30-cloudflare-gateway.md` | The build step 3 timing test of the deployed gateway: first start, warm, and wake-from-sleep times, plus page renders of a notebook and a PDF. |
 
 Rules for this folder: it is public. Nothing from anyone's tablet goes in — no document or folder names, no listings, no page contents. Counts, formats and timings are fine. Tokens, registration codes and other secrets never appear anywhere in this repository.
 
