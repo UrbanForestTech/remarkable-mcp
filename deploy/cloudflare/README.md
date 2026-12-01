@@ -240,6 +240,32 @@ repository or the chat.
   (Wrangler named it `remarkable-mcp-oauth-kv`).
 - The full sign-in through Claude is build step 5, when the connector is added.
 
+## The permanent address (build step 5)
+
+**Decided 2026-12-01:** `https://remarkable.jdrurban.com/mcp`. The owner moved
+`jdrurban.com`'s DNS from Name.com to this Cloudflare account (all records kept
+DNS only, so the website and Microsoft 365 email were untouched) and started the
+registrar transfer to Cloudflare. A Workers custom domain needs only the DNS
+zone on the account, not the registration.
+
+- `wrangler.jsonc` lists the address under `routes` with `custom_domain: true`.
+  On the next deploy Cloudflare creates the `remarkable` DNS record and its
+  certificate; nothing is added to the zone by hand. Keeping it in the file
+  means a deploy cannot drop it.
+- The gateway reads its origin from each request, so the OAuth metadata,
+  `/callback` and the protected-resource address follow whichever address a
+  client used. The `workers.dev` address keeps working.
+- **The owner's click before the deploy:** Entra → the `reMarkable gateway`
+  registration → **Authentication** → Web → add the redirect URI
+  `https://remarkable.jdrurban.com/callback` next to the existing one, and save.
+  Without it, Microsoft refuses sign-ins that start at the new address.
+- **⚑ Approval:** the merge into `release`. Afterwards, the same checks as
+  build step 4, run against `https://remarkable.jdrurban.com`.
+
+Connectors are added with the new address: in Claude, Settings → Connectors →
+Add custom connector, URL `https://remarkable.jdrurban.com/mcp`; in ChatGPT the
+same URL. Each opens the gateway's consent page and then Microsoft's sign-in.
+
 ## Points that need the owner's yes, in order
 
 1. ⚑ Merge this pull request into `main`.

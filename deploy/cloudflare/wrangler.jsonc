@@ -11,6 +11,11 @@
   "preview_urls": false,
   "observability": { "enabled": true },
 
+  // The permanent address (build step 5). The jdrurban.com zone is on this
+  // Cloudflare account; Cloudflare creates the DNS record and certificate. The
+  // workers.dev address above keeps working too.
+  "routes": [{ "pattern": "remarkable.jdrurban.com", "custom_domain": true }],
+
   // Secrets, entered by the owner in the dashboard, never committed (see README.md):
   //   ENTRA_TENANT_ID         secret: the Microsoft 365 tenant (directory) ID
   //   ENTRA_CLIENT_ID         secret: the Entra app registration's client ID
