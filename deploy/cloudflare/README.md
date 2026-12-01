@@ -2,11 +2,13 @@
 
 This folder holds Urban Forest's hosted version of the server. The plan is in
 [`docs/urban-forest/spec-cloudflare.md`](../../docs/urban-forest/spec-cloudflare.md)
-(section 2.9). Build steps 2, 3 and 4 are done: the gateway is deployed through
-Workers Builds from `release`, the timing test passed, and Microsoft 365 sign-in
-and the OneDrive/SharePoint tool went live on 2026-11-30 (see "Microsoft 365
-sign-in (build step 4)" below). Build step 5 is next. Every point that needs the
-owner's yes is marked **⚑ Approval**.
+(section 2.9). Build steps 2 to 5 are done: the gateway is deployed through
+Workers Builds from `release`, the timing test passed, Microsoft 365 sign-in and
+the OneDrive/SharePoint tool went live on 2026-11-30, and on 2026-12-01 the
+gateway moved to `https://remarkable.jdrurban.com/mcp`, Claude connected through
+it, and the temporary password was removed (see "Build step 5" below). The
+ChatGPT connector is still to add. Every point that needs the owner's yes is
+marked **⚑ Approval**.
 
 ## What is here
 
@@ -111,12 +113,9 @@ the secrets go under **Runtime variables and secrets**, not under the build's ow
    - `REMARKABLE_TOKEN_DAVID`: the whole contents of `%USERPROFILE%\.rmapi` on
      the computer where the tablet was registered. Open the file in Notepad,
      select all, copy, paste into the masked field, then clear the clipboard.
-   - `GATEWAY_TOKEN`: a long random string, which is the temporary password the
-     clients send until OAuth replaces it in step 4. This PowerShell line puts one
-     on the clipboard without printing it:
-     `$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b) | Set-Clipboard`
-
-     The verification client needs the same value later (see the timing test).
+   - `GATEWAY_TOKEN` (build steps 3 and 4 only; removed in build step 5): a long
+     random string, the temporary password the verification client sent before
+     OAuth existed.
    - Instead of the dashboard, `npx wrangler secret put <NAME>` from
      `deploy/cloudflare` asks for the value at a masked prompt.
    - A changed secret applies the next time the container starts (after a sleep
@@ -129,6 +128,11 @@ the secrets go under **Runtime variables and secrets**, not under the build's ow
 
 This test measures whether the container's sleep-and-wake is acceptable. It is
 the number that decides whether phase 3 of the spec ever happens.
+
+**Since build step 5 the gateway no longer accepts `GATEWAY_TOKEN`,** so these
+steps no longer work as written against it: the verification client has no
+OAuth sign-in yet. It still runs against the local server. Kept as the record of
+how the 2026-11-30 timings were taken.
 
 1. **The client:** `scripts/local/verify_cloud_mcp.py --url <gateway>/mcp`. It
    reads the gateway token from the `REMARKABLE_GATEWAY_TOKEN` environment
@@ -178,9 +182,9 @@ token lives no longer than its Graph token (at most an hour), and every refresh
 also refreshes the Graph token. If Microsoft revokes the sign-in, the grant ends
 and the app asks the user to sign in again.
 
-The temporary `GATEWAY_TOKEN` still works at `/mcp` until build step 5, for the
-verification script (owner's decision, 2026-11-30). It carries no Graph token, so
-`remarkable_upload_from_m365` answers "no Microsoft 365 sign-in" through it.
+The temporary `GATEWAY_TOKEN` was still accepted at `/mcp` during build step 4,
+for the verification script (owner's decision, 2026-11-30). Build step 5 removed
+it.
 
 **The owner's clicks, before the merge into `release`.** Nothing here goes in the
 repository or the chat.
@@ -234,13 +238,27 @@ repository or the chat.
   that names `<gateway>/.well-known/oauth-protected-resource/mcp`.
 - `<gateway>/.well-known/oauth-authorization-server` lists `/authorize`,
   `/oauth/token` and `/oauth/register`.
-- The verification script with `GATEWAY_TOKEN` still passes (read checks), and
-  its saved `summary.json` lists `remarkable_upload_from_m365` among the tools.
+- (Build step 4 only) The verification script with `GATEWAY_TOKEN` passed (read
+  checks), and its saved `summary.json` listed `remarkable_upload_from_m365`.
+  Since build step 5, test through a connected app instead and read the Worker's
+  log lines (`graph=yes` means the call carried the user's Graph token).
 - Worker → Settings → Bindings shows `OAUTH_KV` bound to a KV namespace
   (Wrangler named it `remarkable-mcp-oauth-kv`).
 - The full sign-in through Claude is build step 5, when the connector is added.
 
-## The permanent address (build step 5)
+## Build step 5: the permanent address, Claude, and no more temporary password
+
+Done 2026-12-01, except the ChatGPT connector, which the owner postponed.
+
+| Part | Result |
+|---|---|
+| Address | `https://remarkable.jdrurban.com/mcp`, live with its certificate; `workers.dev` still answers |
+| Claude | Connected as a custom connector: consent page, then the first real Microsoft 365 sign-in, which the allow list accepted. All tools listed, including `remarkable_upload_from_m365`. The owner's test worked, and the Worker logged 8 calls, all `user=david status=200 graph=yes` |
+| `GATEWAY_TOKEN` | Removed from the code (`resolveExternalToken` is gone), so a request with the old token gets `401` like any other unsigned request. The secret itself is deleted in the dashboard after that deploy |
+| ChatGPT | Not yet. Same URL when it is added; Developer Mode connector with OAuth |
+| Verification client | Cannot reach the gateway any more: it has no OAuth sign-in. Open item if gateway-side timings are needed again |
+
+### The permanent address
 
 **Decided 2026-12-01:** `https://remarkable.jdrurban.com/mcp`. The owner moved
 `jdrurban.com`'s DNS from Name.com to this Cloudflare account (all records kept
@@ -262,9 +280,30 @@ zone on the account, not the registration.
 - **⚑ Approval:** the merge into `release`. Afterwards, the same checks as
   build step 4, run against `https://remarkable.jdrurban.com`.
 
-Connectors are added with the new address: in Claude, Settings → Connectors →
-Add custom connector, URL `https://remarkable.jdrurban.com/mcp`; in ChatGPT the
-same URL. Each opens the gateway's consent page and then Microsoft's sign-in.
+**One thing that tripped the first try.** Checking the new name before the deploy
+had created its DNS record made the office router cache "no such name" for up to
+30 minutes (the zone's negative-cache time), so the first sign-in attempt from
+that network failed with a browser error page while public DNS already had the
+record. Don't look the name up before the deploy finishes; if it happens, wait
+out the 30 minutes.
+
+### The connectors
+
+In Claude: Customize → Connectors → **Add** → **Add custom connector**, name
+`reMarkable`, URL `https://remarkable.jdrurban.com/mcp`. Claude opens the
+gateway's consent page ("Allow and sign in"), then Microsoft's account picker.
+Tools start as "Needs approval". In ChatGPT the same URL, when it is added. Each
+app that connects registers itself, so the consent page says its name is not
+verified; it shows where the access goes (for Claude, `claude.ai`).
+
+### Removing the temporary password
+
+`worker/src/index.ts` no longer passes `resolveExternalToken` to the OAuth
+provider, so only access tokens the provider issued after a Microsoft 365
+sign-in reach `/mcp`. After that deploy, delete the `GATEWAY_TOKEN` secret
+(Worker → Settings → Runtime variables and secrets); nothing reads it. The local
+verification client (`scripts/local/verify_cloud_mcp.py`) still works against
+the local server.
 
 ## Points that need the owner's yes, in order
 
@@ -277,7 +316,8 @@ same URL. Each opens the gateway's consent page and then Microsoft's sign-in.
    includes the read-only file scopes for OneDrive/SharePoint pushes, with admin
    consent granted by the owner. Then the four new secrets and a merge into
    `release` (see "Microsoft 365 sign-in (build step 4)"). Done 2026-11-30.
-7. ⚑ Custom domain and the Claude and ChatGPT connectors (build step 5).
+7. ⚑ Custom domain and the Claude and ChatGPT connectors (build step 5). Address,
+   Claude and the token removal done 2026-12-01; ChatGPT postponed.
 
 ## Known limits to settle before relying on it
 
@@ -291,8 +331,11 @@ same URL. Each opens the gateway's consent page and then Microsoft's sign-in.
   section 2.4.1). It takes a OneDrive/SharePoint link or a path in the user's own
   OneDrive, PDF or EPUB, up to 64 MB (`REMARKABLE_M365_MAX_MB` in the
   `Dockerfile`). Files from a computer's own disk still go through the local server.
-- The sign-in code is tested against a stand-in for Microsoft, not yet against
-  Entra itself. The first real sign-in is at build step 5.
+- Sign-in works against Entra itself since 2026-12-01 (Claude). Not yet seen in
+  real use: a refresh after the first hour, and Microsoft revoking a sign-in;
+  both are covered only by the tests against a stand-in for Microsoft.
+- The Entra client secret expires 24 months after it was created; sign-in stops
+  that day unless a new one is entered as `ENTRA_CLIENT_SECRET`.
 - Cold start, measured 2026-11-30: about 9–10 seconds from sleep to the first
   answer, then warm speed. See
   `docs/urban-forest/timing-2026-11-30-cloudflare-gateway.md`.

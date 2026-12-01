@@ -2,11 +2,9 @@
 // can be tested in plain Node. index.ts wires it to the OAuth provider and the
 // real container binding.
 //
-// Build step 4: callers arrive with an OAuth access token (Microsoft 365
-// sign-in, see authorize.ts). The OAuth provider checks the token and hands us
-// its props: whose container to use, and that user's current Microsoft Graph
-// token. Until build step 5, the temporary GATEWAY_TOKEN is still accepted for
-// the verification script (checkTemporaryToken); it carries no Graph token.
+// Callers arrive with an OAuth access token (Microsoft 365 sign-in, see
+// authorize.ts). The OAuth provider checks the token and hands us its props:
+// whose container to use, and that user's current Microsoft Graph token.
 
 /** Header the gateway uses to tell the container class whose instance this is. */
 export const USER_HEADER = "x-remarkable-gateway-user";
@@ -33,9 +31,6 @@ export const USERS: Record<string, { tokenSecret: string; emailSecret: string }>
   david: { tokenSecret: "REMARKABLE_TOKEN_DAVID", emailSecret: "ALLOWED_EMAIL_DAVID" },
 };
 
-/** The user the temporary single bearer token stands for. */
-export const TEMPORARY_TOKEN_USER = "david";
-
 /** A Graph token this close to expiry is not forwarded (milliseconds). */
 export const GRAPH_EXPIRY_MARGIN_MS = 60_000;
 
@@ -56,27 +51,6 @@ export interface GatewayDeps {
   stubFor(userId: string): ContainerStub;
   now?: () => number;
   log?: (line: string) => void;
-}
-
-/** Compare two strings in time that depends only on their lengths. */
-export function constantTimeEqual(a: string, b: string): boolean {
-  const left = new TextEncoder().encode(a);
-  const right = new TextEncoder().encode(b);
-  let diff = left.length ^ right.length;
-  const length = Math.max(left.length, right.length);
-  for (let i = 0; i < length; i++) {
-    diff |= (left[i] ?? 0) ^ (right[i] ?? 0);
-  }
-  return diff === 0;
-}
-
-/**
- * The temporary bearer token (until build step 5): returns the user it stands
- * for, or null. An unset or empty secret accepts nothing.
- */
-export function checkTemporaryToken(token: string, expected: string | undefined): string | null {
-  if (!expected) return null;
-  return constantTimeEqual(token.trim(), expected) ? TEMPORARY_TOKEN_USER : null;
 }
 
 /**

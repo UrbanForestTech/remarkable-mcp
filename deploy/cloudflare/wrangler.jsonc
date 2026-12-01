@@ -22,8 +22,8 @@
   //   ENTRA_CLIENT_SECRET     secret: that registration's client secret
   //   ALLOWED_EMAIL_DAVID     secret: the Microsoft 365 address allowed to sign in as david
   //   REMARKABLE_TOKEN_DAVID  secret: contents of that user's ~/.rmapi
-  //   GATEWAY_TOKEN           secret: temporary bearer token for the verification
-  //                           script, until build step 5
+  // (GATEWAY_TOKEN, the temporary bearer token of build steps 3 and 4, was
+  // removed in build step 5; the code no longer reads it.)
 
   // The OAuth provider's storage. No id: Wrangler creates the namespace on the
   // first deploy and keeps using it.
