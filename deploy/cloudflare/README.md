@@ -305,6 +305,34 @@ sign-in reach `/mcp`. After that deploy, delete the `GATEWAY_TOKEN` secret
 verification client (`scripts/local/verify_cloud_mcp.py`) still works against
 the local server.
 
+## Adding a user (John, 2026-12-01)
+
+Each user has their own reMarkable account, their own container instance (named
+by the user's key in `USERS`, `worker/src/gateway.ts`) and their own Microsoft
+365 sign-in, so nobody reaches anyone else's tablet or files. Adding one:
+
+1. **Code:** one entry in `USERS` with the names of the user's two secrets. Done
+   for `john` on `lab/add-john`. `wrangler.jsonc` allows 2 container instances;
+   a third user needs `max_instances` raised (**⚑ Approval:** more running cost
+   only while that user's container is awake).
+2. **The user registers their tablet** on their own computer, the same way as the
+   first user (`--register` with a code from my.remarkable.com), which writes
+   `%USERPROFILE%\.rmapi`.
+3. **Two secrets**, type **Secret**, entered by whoever holds the values, never in
+   a chat or a file here:
+   - `REMARKABLE_TOKEN_<USER>`: the whole contents of that user's `.rmapi`.
+   - `ALLOWED_EMAIL_<USER>`: the Microsoft 365 address they sign in with.
+
+   Until both exist, the user is refused at sign-in (no address) or gets an error
+   from their container (no token); other users are unaffected.
+4. **⚑ Approval:** merge into `release`.
+5. **The user connects** in their own Claude: the organization's reMarkable
+   connector, or Add custom connector with `https://remarkable.jdrurban.com/mcp`,
+   then their own Microsoft sign-in. Nothing changes in Entra: the registration
+   accepts anyone in the tenant, and the admin consent covers every user; the
+   gateway's allow list decides who gets in.
+6. **Check:** the Worker log shows `user=<key> status=200 graph=yes` for their calls.
+
 ## Points that need the owner's yes, in order
 
 1. ⚑ Merge this pull request into `main`.
@@ -318,6 +346,8 @@ the local server.
    `release` (see "Microsoft 365 sign-in (build step 4)"). Done 2026-11-30.
 7. ⚑ Custom domain and the Claude and ChatGPT connectors (build step 5). Address,
    Claude and the token removal done 2026-12-01; ChatGPT postponed.
+8. ⚑ Each added user: the merge into `release` after their two secrets exist (see
+   "Adding a user").
 
 ## Known limits to settle before relying on it
 

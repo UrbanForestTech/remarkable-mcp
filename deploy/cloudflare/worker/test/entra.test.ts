@@ -149,6 +149,17 @@ describe("signedInUser", () => {
     expect(signedInUser("not-a-jwt", config, env, "the-nonce", NOW)).toBeNull();
   });
 
+  it("maps a second user's address to that user only", () => {
+    const both = { ...env, ALLOWED_EMAIL_JOHN: "Second@Example.com" };
+    const as = (address: string, e: typeof env = both) =>
+      signedInUser(idToken(goodClaims({ preferred_username: address })), config, e, "the-nonce", NOW);
+    expect(as("second@example.com")).toBe("john");
+    expect(as("owner@example.com")).toBe("david");
+    expect(as("third@example.com")).toBeNull();
+    // Without John's secret, his address is refused like anyone else's.
+    expect(as("second@example.com", env)).toBeNull();
+  });
+
   it("refuses everyone when no allowed address is set", () => {
     const { ALLOWED_EMAIL_DAVID: _unused, ...noAllowList } = env;
     expect(signedInUser(idToken(goodClaims()), config, noAllowList, "the-nonce", NOW)).toBeNull();
