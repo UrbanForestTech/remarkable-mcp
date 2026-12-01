@@ -10,7 +10,6 @@ import OAuthProvider, {
 import { AUTHORIZE_PATH, handleAuthorize } from "./authorize";
 import type { EntraEnv } from "./entra";
 import {
-  checkTemporaryToken,
   forwardToContainer,
   type GatewayProps,
   MCP_PATH,
@@ -23,8 +22,6 @@ export interface Env extends EntraEnv {
   REMARKABLE: DurableObjectNamespace<RemarkableContainer>;
   /** The OAuth provider's storage (grants, clients, token hashes). */
   OAUTH_KV: KVNamespace;
-  /** Temporary single bearer token, accepted until build step 5. */
-  GATEWAY_TOKEN?: string;
   /** Per-user reMarkable tokens: REMARKABLE_TOKEN_<USER>, contents of ~/.rmapi. */
   [secret: `REMARKABLE_TOKEN_${string}`]: string | undefined;
 }
@@ -94,13 +91,9 @@ function buildProvider(origin: string): OAuthProvider<Env> {
             statusCode: code === "invalid_grant" ? 400 : 503,
           }),
       }),
-    // The temporary password from build step 3, for the verification script.
-    // Not MCP-conformant (the library's docs say why); removed in build step 5.
-    resolveExternalToken: async ({ token, env }) => {
-      const userId = checkTemporaryToken(token, (env as Env).GATEWAY_TOKEN);
-      if (!userId) return null;
-      return { props: { userId } satisfies GatewayProps, audience: resource };
-    },
+    // No other way in: the temporary GATEWAY_TOKEN of build steps 3 and 4 was
+    // removed in build step 5, so every call carries an access token from this
+    // provider, issued after a Microsoft 365 sign-in.
     onError({ code, status, internal }) {
       // Codes and reasons only: never descriptions or headers, which may echo input.
       console.warn(`oauth error ${status} ${code} ${internal?.category}/${internal?.reason}`);
@@ -109,8 +102,8 @@ function buildProvider(origin: string): OAuthProvider<Env> {
 }
 
 // One provider per public address. The address comes from the request: Cloudflare
-// routes only the gateway's own hostnames here (workers.dev now; the custom
-// domain at build step 5), and a token issued at one address is valid only there.
+// routes only the gateway's own hostnames here (remarkable.jdrurban.com and the
+// workers.dev address), and a token issued at one address is valid only there.
 const providers = new Map<string, OAuthProvider<Env>>();
 
 export default {

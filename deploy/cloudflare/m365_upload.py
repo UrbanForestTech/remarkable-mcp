@@ -131,9 +131,9 @@ def fetch_file(
     if not graph_token:
         raise M365Error(
             "m365_not_signed_in",
-            "This connection has no Microsoft 365 sign-in.",
-            "Connect through the reMarkable connector with Microsoft 365 sign-in. "
-            "The temporary gateway password cannot read OneDrive or SharePoint.",
+            "This connection has no current Microsoft 365 sign-in.",
+            "Try again in a minute. If it keeps failing, disconnect and reconnect "
+            "the reMarkable connector to sign in with Microsoft 365 again.",
         )
     url = item_url(source)
     try:

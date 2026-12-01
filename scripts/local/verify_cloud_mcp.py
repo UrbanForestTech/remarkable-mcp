@@ -1,8 +1,10 @@
 """Exercise the cloud-mode MCP; --writes authorizes this script's disposable test data.
 
-Targets the local server by default. --url points it at the hosted gateway, which
-needs the gateway token in the REMARKABLE_GATEWAY_TOKEN environment variable (never
-on the command line). Every call is timed; the timings land in the report.
+Targets the local server by default. --url sends a bearer token from the
+REMARKABLE_GATEWAY_TOKEN environment variable (never the command line). The hosted
+gateway accepted such a token only in build steps 3 and 4; since build step 5 it
+needs an OAuth sign-in, which this script does not do yet. Every call is timed;
+the timings land in the report.
 
 Every mutation is followed by a new browse. No failed write is retried. Deletion
 elicitation accepts only the exact current, UUID-checked disposable artifact.

@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  checkTemporaryToken,
-  constantTimeEqual,
   CONTAINER_HOST,
   forwardToContainer,
   GRAPH_HEADER,
@@ -41,29 +39,6 @@ function recordingDeps(clockStart = 1000) {
     },
   };
 }
-
-describe("constantTimeEqual", () => {
-  it("matches equal strings and rejects different ones", () => {
-    expect(constantTimeEqual("abc", "abc")).toBe(true);
-    expect(constantTimeEqual("abc", "abd")).toBe(false);
-    expect(constantTimeEqual("abc", "abcd")).toBe(false);
-    expect(constantTimeEqual("", "")).toBe(true);
-  });
-});
-
-describe("checkTemporaryToken", () => {
-  it("accepts the configured token", () => {
-    expect(checkTemporaryToken(TOKEN, TOKEN)).toBe("david");
-    expect(checkTemporaryToken(` ${TOKEN} `, TOKEN)).toBe("david");
-  });
-
-  it("rejects a wrong token, and everything when the secret is unset", () => {
-    expect(checkTemporaryToken("nope", TOKEN)).toBeNull();
-    expect(checkTemporaryToken("", undefined)).toBeNull();
-    expect(checkTemporaryToken(TOKEN, undefined)).toBeNull();
-    expect(checkTemporaryToken("", "")).toBeNull();
-  });
-});
 
 describe("toContainerRequest", () => {
   it("keeps path, query, method and body, and rewrites host and credentials", async () => {
@@ -135,7 +110,7 @@ describe("forwardToContainer", () => {
     expect(lines.join("\n")).not.toContain(GRAPH);
   });
 
-  it("forwards without a Graph token for the temporary password", async () => {
+  it("forwards without a Graph token when the grant has none", async () => {
     const { deps, seen, lines } = recordingDeps();
     await forwardToContainer(mcpRequest(), { userId: "david" }, deps);
     expect(seen[0].request.headers.get(GRAPH_HEADER)).toBeNull();
