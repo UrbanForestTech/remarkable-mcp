@@ -25,10 +25,12 @@ export const MCP_PATH = "/mcp";
 /**
  * Users allowed in phase 1. For each: the secret holding the reMarkable token,
  * and the secret holding the Microsoft 365 sign-in address that maps to this
- * user (kept out of the public repository).
+ * user (kept out of the public repository). Each user gets their own container
+ * instance, named by the key; wrangler.jsonc allows 2 instances.
  */
 export const USERS: Record<string, { tokenSecret: string; emailSecret: string }> = {
   david: { tokenSecret: "REMARKABLE_TOKEN_DAVID", emailSecret: "ALLOWED_EMAIL_DAVID" },
+  john: { tokenSecret: "REMARKABLE_TOKEN_JOHN", emailSecret: "ALLOWED_EMAIL_JOHN" },
 };
 
 /** A Graph token this close to expiry is not forwarded (milliseconds). */

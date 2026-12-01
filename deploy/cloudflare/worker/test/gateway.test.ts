@@ -110,6 +110,14 @@ describe("forwardToContainer", () => {
     expect(lines.join("\n")).not.toContain(GRAPH);
   });
 
+  it("sends each user to their own container", async () => {
+    const { deps, seen } = recordingDeps();
+    await forwardToContainer(mcpRequest(), { userId: "john" }, deps);
+    await forwardToContainer(mcpRequest(), { userId: "david" }, deps);
+    expect(seen.map((call) => call.userId)).toEqual(["john", "david"]);
+    expect(seen[0].request.headers.get(USER_HEADER)).toBe("john");
+  });
+
   it("forwards without a Graph token when the grant has none", async () => {
     const { deps, seen, lines } = recordingDeps();
     await forwardToContainer(mcpRequest(), { userId: "david" }, deps);
